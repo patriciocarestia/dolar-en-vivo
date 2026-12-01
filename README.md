@@ -126,8 +126,7 @@ cd client && npm test           # frontend
 └─────────────────────────────────┘
          ▲
   Hangfire (every 15 min) ─┐
-  GitHub Actions cron ─────┼─→ fetch & store rates
-  Any read of stale data ──┘
+  Any read of stale data ──┴─→ fetch & store rates
 ```
 
 ---
@@ -157,14 +156,11 @@ process between visitors. An in-process scheduler only fires while the app happe
 running, so a 15-minute cron can go weeks without a single tick — the site keeps answering
 instantly, just with old numbers.
 
-Freshness therefore does not depend on the scheduler. Three paths converge on the same
-guarded fetch, and any one of them is enough:
+Freshness therefore does not depend on the scheduler. Two paths converge on the same
+guarded fetch, and either one is enough:
 
 - **Reads.** Serving `/api/rates/latest` is proof the app is awake, so a read whose newest
   record is over 15 minutes old refreshes before answering.
-- **An external cron.** The `API Warmup` workflow wakes the app, calls
-  `/api/rates/refresh`, and fails the run when `/api/health` still reports `stale`, so a
-  silent outage shows up as a failed workflow instead of going unnoticed.
 - **Hangfire**, unchanged, for whenever the app does stay warm.
 
 Whole days can still go missing if nobody wakes the app for a day. Each startup
@@ -172,10 +168,11 @@ backfills them in the background: it checks the 90-day chart window for days wit
 record and fills them with that day's close from ArgentinaDatos and CoinGecko. When
 nothing is missing it makes no upstream calls.
 
-All three refresh paths collapse into one upstream call: refreshing is a no-op while the data is
-current, concurrent callers wait on a single gate, and a failed attempt backs off for two
-minutes rather than hammering a provider that is down. `/api/health` reports
-`latestRateAt`, `ageMinutes` and `stale`, so the age of the data is visible from outside.
+Every refresh, including a manual `POST /api/rates/refresh`, collapses into one upstream
+call: refreshing is a no-op while the data is current, concurrent callers wait on a single
+gate, and a failed attempt backs off for two minutes rather than hammering a provider that
+is down. `/api/health` reports `latestRateAt`, `ageMinutes` and `stale`, so the age of the
+data is visible from outside.
 
 On Azure, point the SQLite database at `/home/data`, which survives deployments and
 restarts, via this app setting:
